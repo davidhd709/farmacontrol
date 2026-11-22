@@ -15,6 +15,7 @@ const SALE_INCLUDE = {
       lotAllocations: { include: { lot: true } },
     },
   },
+  exchangeFor: { select: { creditNoteNumber: true } },
 } satisfies Prisma.SaleInclude;
 
 type SaleRecord = Prisma.SaleGetPayload<{ include: typeof SALE_INCLUDE }>;
@@ -67,6 +68,7 @@ export class PrismaSaleRepository implements ISaleRepository {
         total: new Prisma.Decimal(sale.total),
         amountPaid: new Prisma.Decimal(sale.amountPaid),
         changeGiven: new Prisma.Decimal(sale.changeGiven),
+        exchangeCredit: new Prisma.Decimal(sale.exchangeCredit),
         notes: sale.notes,
         createdById: sale.createdById,
         createdAt: sale.createdAt,
@@ -260,6 +262,8 @@ export class PrismaSaleRepository implements ISaleRepository {
       total: Number(raw.total),
       amountPaid: Number(raw.amountPaid),
       changeGiven: Number(raw.changeGiven),
+      exchangeCredit: Number(raw.exchangeCredit),
+      exchangeCreditNoteNumber: raw.exchangeFor?.creditNoteNumber ?? null,
       notes: raw.notes,
       createdById: raw.createdById,
       createdByUsername: raw.createdByUser?.username,

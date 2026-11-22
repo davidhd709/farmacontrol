@@ -98,6 +98,16 @@ export const CreditNoteDialog: React.FC<Props> = ({
   const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [isExchange, setIsExchange] = useState(false);
+  // En un cambio de una venta de contado la devolución queda en efectivo: el POS descuenta ese
+  // valor de la venta de reemplazo y el cliente solo paga la diferencia
+  const exchangeLocksCash = isExchange && sale?.paymentMethod !== 'CREDITO';
+  const handleExchangeChange = (checked: boolean) => {
+    setIsExchange(checked);
+    if (!sale || sale.paymentMethod === 'CREDITO') return;
+    setValue('refundMethod', checked ? 'EFECTIVO' : defaultRefundMethod(sale.paymentMethod), {
+      shouldValidate: true,
+    });
+  };
   // Un reintento del mismo contenido reutiliza la clave para no emitir la nota dos veces
   const retryRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
@@ -491,7 +501,7 @@ export const CreditNoteDialog: React.FC<Props> = ({
                       size="small"
                       sx={{ minWidth: 260 }}
                       error={Boolean(fieldState.error)}
-                      disabled={submitting}
+                      disabled={submitting || exchangeLocksCash}
                     >
                       <InputLabel id="refund-method-label">Forma de reembolso</InputLabel>
                       <Select
@@ -510,7 +520,12 @@ export const CreditNoteDialog: React.FC<Props> = ({
                           </MenuItem>
                         )}
                       </Select>
-                      <FormHelperText>{fieldState.error?.message}</FormHelperText>
+                      <FormHelperText>
+                        {fieldState.error?.message ??
+                          (exchangeLocksCash
+                            ? 'En un cambio el valor se descuenta de la venta nueva.'
+                            : undefined)}
+                      </FormHelperText>
                     </FormControl>
                   )}
                 />
@@ -542,7 +557,7 @@ export const CreditNoteDialog: React.FC<Props> = ({
                     <Checkbox
                       checked={isExchange}
                       disabled={submitting}
-                      onChange={(e) => setIsExchange(e.target.checked)}
+                      onChange={(e) => handleExchangeChange(e.target.checked)}
                     />
                   }
                   label="Es un cambio de producto: abrir el punto de venta para la venta de reemplazo"
@@ -609,7 +624,9 @@ export const CreditNoteDialog: React.FC<Props> = ({
                 <dt>Caja</dt>
                 <dd>
                   {refundMethod === 'EFECTIVO'
-                    ? `Sale ${money(estimatedTotal)} de la caja abierta como egreso en efectivo.`
+                    ? exchangeLocksCash
+                      ? `Se registra un egreso de ${money(estimatedTotal)} que no se entrega: se descuenta de la venta de reemplazo y el cliente solo paga la diferencia.`
+                      : `Sale ${money(estimatedTotal)} de la caja abierta como egreso en efectivo.`
                     : 'Sin movimiento de efectivo.'}
                 </dd>
                 <dt>Cartera</dt>

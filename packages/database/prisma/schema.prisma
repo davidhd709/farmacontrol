@@ -593,6 +593,9 @@ model Sale {
   total         Decimal  @db.Decimal(12, 2)
   amountPaid    Decimal  @default(0) @map("amount_paid") @db.Decimal(12, 2)
   changeGiven   Decimal  @default(0) @map("change_given") @db.Decimal(12, 2)
+  /// Cambio de producto: valor de la devolución en efectivo que se descuenta de esta venta.
+  /// amountPaid es solo el efectivo que entregó el cliente: vuelto = amountPaid + exchangeCredit - total
+  exchangeCredit Decimal @default(0) @map("exchange_credit") @db.Decimal(12, 2)
   notes         String?  @db.VarChar(500)
   createdById   String   @map("created_by_id") @db.Uuid
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz

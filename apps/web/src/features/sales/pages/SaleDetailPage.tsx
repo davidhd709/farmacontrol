@@ -287,7 +287,16 @@ export function SaleDetailPage() {
               <TotalRow label="Total" value={formatCop(sale.total)} strong />
               {sale.paymentMethod === 'EFECTIVO' && (
                 <>
-                  <TotalRow label="Recibido" value={formatCop(sale.amountPaid)} />
+                  {(sale.exchangeCredit ?? 0) > 0 && (
+                    <TotalRow
+                      label={`Devolución ${sale.exchangeCreditNoteNumber ?? ''}`.trim()}
+                      value={formatCop(sale.exchangeCredit ?? 0)}
+                    />
+                  )}
+                  <TotalRow
+                    label={(sale.exchangeCredit ?? 0) > 0 ? 'Efectivo recibido' : 'Recibido'}
+                    value={formatCop(sale.amountPaid)}
+                  />
                   <TotalRow label="Cambio" value={formatCop(sale.changeGiven)} />
                 </>
               )}

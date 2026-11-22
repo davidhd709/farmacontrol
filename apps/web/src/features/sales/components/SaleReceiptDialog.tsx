@@ -402,6 +402,25 @@ export const SaleReceiptDialog: React.FC<SaleReceiptDialogProps> = ({
             {/* PAGO EN EFECTIVO Y CAMBIO */}
             {sale.paymentMethod === 'EFECTIVO' && (
               <>
+                {(sale.exchangeCredit ?? 0) > 0 && (
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '0.75rem',
+                      mb: 0.25,
+                    }}
+                  >
+                    <Typography
+                      sx={{ fontFamily: 'inherit', fontSize: 'inherit', color: '#475569' }}
+                    >
+                      Devolución {sale.exchangeCreditNoteNumber ?? ''}:
+                    </Typography>
+                    <Typography sx={{ fontFamily: 'inherit', fontSize: 'inherit' }}>
+                      ${(sale.exchangeCredit ?? 0).toLocaleString('es-CO')}
+                    </Typography>
+                  </Box>
+                )}
                 <Box
                   sx={{
                     display: 'flex',
@@ -411,7 +430,7 @@ export const SaleReceiptDialog: React.FC<SaleReceiptDialogProps> = ({
                   }}
                 >
                   <Typography sx={{ fontFamily: 'inherit', fontSize: 'inherit', color: '#475569' }}>
-                    Recibido:
+                    {(sale.exchangeCredit ?? 0) > 0 ? 'Efectivo recibido:' : 'Recibido:'}
                   </Typography>
                   <Typography sx={{ fontFamily: 'inherit', fontSize: 'inherit' }}>
                     ${sale.amountPaid.toLocaleString('es-CO')}

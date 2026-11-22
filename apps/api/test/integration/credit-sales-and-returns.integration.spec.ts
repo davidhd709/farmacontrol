@@ -343,12 +343,15 @@ describe('Ventas a crédito, devoluciones y cambio de producto', () => {
 
     const exchange = await sell({
       paymentMethod: 'EFECTIVO',
-      amountPaid: 5000,
+      amountPaid: 0,
       customerId,
       exchangeCreditNoteId: note.body.id,
       items: [{ productId, quantityCommercial: 5 }],
     });
     expect(exchange.status, JSON.stringify(exchange.body)).toBe(201);
+    // La devolución de 10.000 cubre la venta de 5.000: el sobrante se entrega como vuelto
+    expect(exchange.body.exchangeCredit).toBe(10000);
+    expect(exchange.body.changeGiven).toBe(5000);
 
     const linked = await request(app.getHttpServer())
       .get(`/api/v1/credit-notes/${note.body.id}`)
@@ -365,5 +368,108 @@ describe('Ventas a crédito, devoluciones y cambio de producto', () => {
       items: [{ productId, quantityCommercial: 1 }],
     });
     expect(again.status).toBe(409);
+  });
+
+  const creditNote = (
+    saleBody: { id: string; lines: Array<{ id: string }> },
+    qty: number,
+    refundMethod: string,
+  ) =>
+    request(app.getHttpServer())
+      .post(`/api/v1/sales/${saleBody.id}/credit-notes`)
+      .set('Cookie', adminCookie)
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        saleId: saleBody.id,
+        reason: 'Cambio por otro producto',
+        refundMethod,
+        items: [{ saleLineId: saleBody.lines[0].id, quantityCommercial: qty }],
+      });
+
+  it('en el cambio el cliente paga solo la diferencia y la caja cuadra con el efectivo real', async () => {
+    const original = await sell({
+      paymentMethod: 'EFECTIVO',
+      amountPaid: 11000,
+      customerId,
+      items: [{ productId, quantityCommercial: 11 }],
+    });
+    expect(original.status, JSON.stringify(original.body)).toBe(201);
+    const note = await creditNote(original.body, 11, 'EFECTIVO');
+    expect(note.status, JSON.stringify(note.body)).toBe(201);
+    expect(note.body.total).toBe(11000);
+
+    // 3.999 no cubre la diferencia de 4.000 y no deja rastro
+    const short = await sell({
+      paymentMethod: 'EFECTIVO',
+      amountPaid: 3999,
+      customerId,
+      exchangeCreditNoteId: note.body.id,
+      items: [{ productId, quantityCommercial: 15 }],
+    });
+    expect(short.status).toBe(400);
+    expect(JSON.stringify(short.body)).toContain('diferencia');
+
+    const exchange = await sell({
+      paymentMethod: 'EFECTIVO',
+      amountPaid: 5000,
+      customerId,
+      exchangeCreditNoteId: note.body.id,
+      items: [{ productId, quantityCommercial: 15 }],
+    });
+    expect(exchange.status, JSON.stringify(exchange.body)).toBe(201);
+    expect(exchange.body.total).toBe(15000);
+    expect(exchange.body.amountPaid).toBe(5000);
+    expect(exchange.body.exchangeCredit).toBe(11000);
+    expect(exchange.body.exchangeCreditNoteNumber).toBe(note.body.creditNoteNumber);
+    expect(exchange.body.changeGiven).toBe(1000);
+
+    const stored = await request(app.getHttpServer())
+      .get(`/api/v1/sales/${exchange.body.id}`)
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(stored.body.exchangeCredit).toBe(11000);
+    expect(stored.body.exchangeCreditNoteNumber).toBe(note.body.creditNoteNumber);
+    expect(stored.body.amountPaid).toBe(5000);
+
+    // Caja: +11.000 venta, −11.000 devolución, +15.000 venta de cambio. El efectivo real es
+    // 11.000 + 4.000 neto del cambio = 15.000
+    const movements = await prisma.cashMovement.findMany({ orderBy: { createdAt: 'asc' } });
+    expect(movements.map((m) => [m.movementType, m.amount.toFixed(2)])).toEqual([
+      ['INGRESO_VENTA', '11000.00'],
+      ['EGRESO_MANUAL', '11000.00'],
+      ['INGRESO_VENTA', '15000.00'],
+    ]);
+    expect(movements[2].balanceAfter.toFixed(2)).toBe('15000.00');
+  });
+
+  it('si la devolución fue a cartera no hay efectivo que descontar: la venta se cobra completa', async () => {
+    const original = await sell({
+      paymentMethod: 'CREDITO',
+      customerId,
+      items: [{ productId, quantityCommercial: 11 }],
+    });
+    expect(original.status, JSON.stringify(original.body)).toBe(201);
+    const note = await creditNote(original.body, 11, 'CREDITO_CARTERA');
+    expect(note.status, JSON.stringify(note.body)).toBe(201);
+
+    const partial = await sell({
+      paymentMethod: 'EFECTIVO',
+      amountPaid: 4000,
+      customerId,
+      exchangeCreditNoteId: note.body.id,
+      items: [{ productId, quantityCommercial: 15 }],
+    });
+    expect(partial.status).toBe(400);
+
+    const full = await sell({
+      paymentMethod: 'EFECTIVO',
+      amountPaid: 15000,
+      customerId,
+      exchangeCreditNoteId: note.body.id,
+      items: [{ productId, quantityCommercial: 15 }],
+    });
+    expect(full.status, JSON.stringify(full.body)).toBe(201);
+    expect(full.body.exchangeCredit).toBe(0);
+    expect(full.body.changeGiven).toBe(0);
   });
 });

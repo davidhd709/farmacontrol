@@ -35,6 +35,11 @@ interface PosPaymentDialogProps {
   /** Cliente de la venta: el crédito exige uno identificado (no el consumidor final) */
   customerName?: string;
   customerIsDefault?: boolean;
+  /**
+   * Cambio de producto con devolución en efectivo: su valor se descuenta al pagar en efectivo
+   * y el cliente entrega solo la diferencia.
+   */
+  exchangeCredit?: { creditNoteNumber: string; amount: number } | null;
   onClose: () => void;
   onConfirm: (
     paymentMethod: SalePaymentMethod,
@@ -52,6 +57,7 @@ export const PosPaymentDialog: React.FC<PosPaymentDialogProps> = ({
   productNames,
   customerName,
   customerIsDefault = false,
+  exchangeCredit = null,
   onClose,
   onConfirm,
   loading,
@@ -82,19 +88,27 @@ export const PosPaymentDialog: React.FC<PosPaymentDialogProps> = ({
   };
   const bankAccounts = useBankAccountOptions(open && paymentMethod === 'TRANSFERENCIA');
 
+  const totalCents = toCents(total);
+  const exchangeCreditCents = exchangeCredit ? toCents(exchangeCredit.amount) : 0;
+  // El saldo de la devolución solo se descuenta de un pago en efectivo
+  const creditApplies = exchangeCreditCents > 0 && paymentMethod === 'EFECTIVO';
+  const appliedCreditCents = creditApplies ? exchangeCreditCents : 0;
+  const cashDueCents = Math.max(0, totalCents - exchangeCreditCents);
+  const amountDueCents = Math.max(0, totalCents - appliedCreditCents);
+  const cashDue = cashDueCents / 100;
+
   useEffect(() => {
     if (open) {
       setCondition('CONTADO');
       setCashMethod('EFECTIVO');
-      setAmountPaidStr(String(total));
+      setAmountPaidStr(String(cashDue));
       setNotes('');
       setBankAccountId('');
       setErrorMsg(null);
     }
-  }, [open, total]);
+  }, [open, total, cashDue]);
 
   const amountPaidNum = Number(amountPaidStr) || 0;
-  const totalCents = toCents(total);
   let amountPaidCents = 0;
   let invalidAmount = false;
   try {
@@ -102,7 +116,11 @@ export const PosPaymentDialog: React.FC<PosPaymentDialogProps> = ({
   } catch {
     invalidAmount = true;
   }
-  const changeGiven = paymentMethod === 'EFECTIVO' ? Math.max(0, amountPaidCents - totalCents) : 0;
+  // Si la devolución vale más que la venta, el sobrante también sale como vuelto
+  const changeGiven =
+    paymentMethod === 'EFECTIVO'
+      ? Math.max(0, amountPaidCents + appliedCreditCents - totalCents)
+      : 0;
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,9 +132,11 @@ export const PosPaymentDialog: React.FC<PosPaymentDialogProps> = ({
         setErrorMsg('Ingresa un monto recibido válido.');
         return;
       }
-      if (amountPaidCents < totalCents) {
+      if (amountPaidCents < amountDueCents) {
         setErrorMsg(
-          `El monto recibido (${formatMoney(amountPaidCents)}) es inferior al total (${formatMoney(totalCents)}).`,
+          creditApplies
+            ? `El monto recibido (${formatMoney(amountPaidCents)}) es inferior a la diferencia a pagar (${formatMoney(amountDueCents)}).`
+            : `El monto recibido (${formatMoney(amountPaidCents)}) es inferior al total (${formatMoney(totalCents)}).`,
         );
         return;
       }
@@ -145,10 +165,11 @@ export const PosPaymentDialog: React.FC<PosPaymentDialogProps> = ({
   };
 
   const commonDenominations = [5000, 10000, 20000, 50000, 100000];
-  const quickDenominations = commonDenominations.filter((d) => d > total).slice(0, 3);
-  if (quickDenominations.length === 0 && total > 0) {
-    const nextCeil = Math.ceil(total / 50000) * 50000;
-    if (nextCeil > total) quickDenominations.push(nextCeil);
+  const amountDue = amountDueCents / 100;
+  const quickDenominations = commonDenominations.filter((d) => d > amountDue).slice(0, 3);
+  if (quickDenominations.length === 0 && amountDue > 0) {
+    const nextCeil = Math.ceil(amountDue / 50000) * 50000;
+    if (nextCeil > amountDue) quickDenominations.push(nextCeil);
   }
 
   return (
@@ -190,13 +211,70 @@ export const PosPaymentDialog: React.FC<PosPaymentDialogProps> = ({
               borderColor: 'primary.200',
             }}
           >
-            <Typography variant="body2" color="text.secondary">
-              Total a Pagar
-            </Typography>
-            <Typography variant="h4" sx={{ fontWeight: 800, color: 'primary.main' }}>
-              {formatMoney(totalCents)}
-            </Typography>
+            {creditApplies && exchangeCredit ? (
+              <>
+                <Box
+                  component="dl"
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr auto',
+                    columnGap: 2,
+                    rowGap: 0.5,
+                    m: 0,
+                    px: 2,
+                    mb: 1,
+                    textAlign: 'left',
+                  }}
+                >
+                  <Typography component="dt" variant="body2" color="text.secondary">
+                    Total de la venta
+                  </Typography>
+                  <Typography component="dd" variant="body2" sx={{ m: 0, textAlign: 'right' }}>
+                    {formatMoney(totalCents)}
+                  </Typography>
+                  <Typography component="dt" variant="body2" color="text.secondary">
+                    Devolución {exchangeCredit.creditNoteNumber}
+                  </Typography>
+                  <Typography component="dd" variant="body2" sx={{ m: 0, textAlign: 'right' }}>
+                    − {formatMoney(exchangeCreditCents)}
+                  </Typography>
+                </Box>
+                <Typography variant="body2" color="text.secondary">
+                  {amountDueCents > 0 ? 'Diferencia a cobrar' : 'El cliente no debe pagar nada'}
+                </Typography>
+                <Typography
+                  variant="h4"
+                  sx={{ fontWeight: 800, color: 'primary.main' }}
+                  data-testid="amount-due"
+                >
+                  {formatMoney(amountDueCents)}
+                </Typography>
+                {exchangeCreditCents > totalCents && (
+                  <Typography variant="body2" sx={{ fontWeight: 600, mt: 0.5 }}>
+                    Devolver al cliente {formatMoney(exchangeCreditCents - totalCents)}
+                  </Typography>
+                )}
+              </>
+            ) : (
+              <>
+                <Typography variant="body2" color="text.secondary">
+                  Total a Pagar
+                </Typography>
+                <Typography variant="h4" sx={{ fontWeight: 800, color: 'primary.main' }}>
+                  {formatMoney(totalCents)}
+                </Typography>
+              </>
+            )}
           </Box>
+
+          {exchangeCredit && !creditApplies && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              La devolución {exchangeCredit.creditNoteNumber} ({formatMoney(exchangeCreditCents)})
+              solo se descuenta al pagar en efectivo. Con{' '}
+              {paymentMethod === 'CREDITO' ? 'crédito' : 'transferencia'} la venta se cobra completa
+              y el valor de la devolución se entrega al cliente en efectivo.
+            </Alert>
+          )}
 
           <FefoAllocationSummary
             data={preview.isError ? undefined : preview.data}
@@ -259,9 +337,7 @@ export const PosPaymentDialog: React.FC<PosPaymentDialogProps> = ({
                 onChange={(e) => {
                   const val = e.target.value as SalePaymentMethod;
                   setCashMethod(val);
-                  if (val !== 'EFECTIVO') {
-                    setAmountPaidStr(String(total));
-                  }
+                  setAmountPaidStr(String(val === 'EFECTIVO' ? cashDue : total));
                 }}
                 sx={{
                   mb: 2,
@@ -324,7 +400,7 @@ export const PosPaymentDialog: React.FC<PosPaymentDialogProps> = ({
                     disabled={loading}
                     autoFocus
                     inputRef={cashInputRef}
-                    slotProps={{ htmlInput: { min: total, step: 'any' } }}
+                    slotProps={{ htmlInput: { min: amountDue, step: 'any' } }}
                     sx={{ mb: 1 }}
                   />
 
@@ -347,8 +423,8 @@ export const PosPaymentDialog: React.FC<PosPaymentDialogProps> = ({
                     </Typography>
                     <Button
                       size="small"
-                      variant={amountPaidNum === total ? 'contained' : 'outlined'}
-                      onClick={() => setAmountPaidStr(String(total))}
+                      variant={amountPaidNum === amountDue ? 'contained' : 'outlined'}
+                      onClick={() => setAmountPaidStr(String(amountDue))}
                       sx={{
                         py: 0.2,
                         px: 0.8,

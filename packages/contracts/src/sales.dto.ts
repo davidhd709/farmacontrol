@@ -47,8 +47,13 @@ export interface SaleDto {
   incTotal: number;
   discountTotal: number;
   total: number;
+  /** Efectivo que entregó el cliente */
   amountPaid: number;
   changeGiven: number;
+  /** Cambio de producto: valor de la devolución descontado de esta venta (0 si no aplica) */
+  exchangeCredit?: number;
+  /** Nota crédito de la devolución que esta venta reemplaza */
+  exchangeCreditNoteNumber?: string | null;
   notes?: string | null;
   createdById: string;
   createdByUsername?: string;
@@ -69,7 +74,9 @@ export interface ConfirmSalePayload {
   customerId?: string; // Opcional: si se omite, se asigna el cliente predeterminado (Consumidor Final)
   paymentMethod: SalePaymentMethod;
   bankAccountId?: string; // Obligatoria para TRANSFERENCIA.
-  amountPaid?: number; // Requerido para cálculo de cambio si es efectivo
+  // Efectivo que entrega el cliente. En un cambio de producto con devolución en efectivo
+  // basta con la diferencia: el valor de la nota crédito se descuenta del total.
+  amountPaid?: number;
   notes?: string;
   /** Cambio de producto: nota crédito de la devolución que esta venta reemplaza */
   exchangeCreditNoteId?: string;

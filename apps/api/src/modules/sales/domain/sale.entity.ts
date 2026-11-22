@@ -315,6 +315,9 @@ export interface SaleProperties {
   total: number;
   amountPaid: number;
   changeGiven: number;
+  /** Cambio de producto: valor de la devolución en efectivo descontado de esta venta */
+  exchangeCredit?: number;
+  exchangeCreditNoteNumber?: string | null;
   notes?: string | null;
   createdById: string;
   createdByUsername?: string;
@@ -336,6 +339,9 @@ export class Sale {
     bankAccountId?: string | null;
     lines: SaleLine[];
     amountPaid?: number;
+    /** Cambio de producto: devolución en efectivo que el cliente no recibe y se descuenta aquí */
+    exchangeCredit?: number;
+    exchangeCreditNoteNumber?: string | null;
     notes?: string | null;
     createdById: string;
     createdByUsername?: string;
@@ -352,18 +358,37 @@ export class Sale {
     const discountTotalCents = sumCents((l) => l.discount, 'Descuento de línea');
     const totalCents = sumCents((l) => l.total, 'Total de línea');
 
+    const exchangeCreditCents =
+      payload.exchangeCredit !== undefined
+        ? toHundredths(payload.exchangeCredit, 'El saldo de la devolución')
+        : 0n;
+    if (exchangeCreditCents < 0n) {
+      throw new SaleValidationException('El saldo de la devolución no puede ser negativo');
+    }
+    if (exchangeCreditCents > 0n && payload.paymentMethod !== 'EFECTIVO') {
+      throw new SaleValidationException(
+        'El saldo de una devolución solo se descuenta de una venta en efectivo',
+      );
+    }
+    // Lo que el cliente debe entregar: el total menos el saldo de la devolución
+    const amountDueCents = totalCents > exchangeCreditCents ? totalCents - exchangeCreditCents : 0n;
+
     const amountPaidCents =
       payload.amountPaid !== undefined
         ? toHundredths(payload.amountPaid, 'El monto recibido')
-        : totalCents;
-    if (payload.paymentMethod === 'EFECTIVO' && amountPaidCents < totalCents) {
+        : amountDueCents;
+    if (payload.paymentMethod === 'EFECTIVO' && amountPaidCents < amountDueCents) {
       throw new SaleValidationException(
-        `El monto recibido ($${centsToNumber(amountPaidCents)}) no cubre el valor total de la venta ($${centsToNumber(totalCents)})`,
+        exchangeCreditCents > 0n
+          ? `El monto recibido ($${centsToNumber(amountPaidCents)}) no cubre la diferencia a pagar ($${centsToNumber(amountDueCents)})`
+          : `El monto recibido ($${centsToNumber(amountPaidCents)}) no cubre el valor total de la venta ($${centsToNumber(totalCents)})`,
       );
     }
+    // Si la devolución vale más que la venta nueva, el sobrante se entrega como vuelto
+    const coveredCents = amountPaidCents + exchangeCreditCents;
     const changeCents =
-      payload.paymentMethod === 'EFECTIVO' && amountPaidCents > totalCents
-        ? amountPaidCents - totalCents
+      payload.paymentMethod === 'EFECTIVO' && coveredCents > totalCents
+        ? coveredCents - totalCents
         : 0n;
 
     const subtotal = centsToNumber(subtotalCents);
@@ -373,6 +398,7 @@ export class Sale {
     const total = centsToNumber(totalCents);
     const amountPaid = centsToNumber(amountPaidCents);
     const changeGiven = centsToNumber(changeCents);
+    const exchangeCredit = centsToNumber(exchangeCreditCents);
 
     const now = new Date();
     return new Sale({
@@ -391,6 +417,8 @@ export class Sale {
       total,
       amountPaid,
       changeGiven,
+      exchangeCredit,
+      exchangeCreditNoteNumber: payload.exchangeCreditNoteNumber ?? null,
       notes: payload.notes?.trim() || null,
       createdById: payload.createdById,
       createdByUsername: payload.createdByUsername,
@@ -449,6 +477,9 @@ export class Sale {
   public get changeGiven(): number {
     return this.props.changeGiven;
   }
+  public get exchangeCredit(): number {
+    return this.props.exchangeCredit ?? 0;
+  }
   public get notes(): string | null | undefined {
     return this.props.notes;
   }
@@ -493,6 +524,8 @@ export class Sale {
       total: this.props.total,
       amountPaid: this.props.amountPaid,
       changeGiven: this.props.changeGiven,
+      exchangeCredit: this.props.exchangeCredit ?? 0,
+      exchangeCreditNoteNumber: this.props.exchangeCreditNoteNumber ?? null,
       notes: this.props.notes,
       createdById: this.props.createdById,
       createdByUsername: this.props.createdByUsername,

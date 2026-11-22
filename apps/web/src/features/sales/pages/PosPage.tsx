@@ -544,7 +544,10 @@ export const PosPage: React.FC = () => {
           Cambio de producto de la nota crédito <strong>{exchangeNote.creditNoteNumber}</strong>{' '}
           (factura {exchangeNote.saleInvoiceNumber}, devuelto $
           {exchangeNote.total.toLocaleString('es-CO')}). Agrega el producto de reemplazo: la venta
-          quedará vinculada a la devolución.
+          quedará vinculada a la devolución
+          {exchangeNote.refundMethod === 'EFECTIVO'
+            ? ' y, al pagar en efectivo, el cliente solo paga la diferencia.'
+            : '.'}
         </Alert>
       )}
 
@@ -977,6 +980,12 @@ export const PosPage: React.FC = () => {
         productNames={Object.fromEntries(cart.map((item) => [item.productId, item.productName]))}
         customerName={selectedCustomer?.name}
         customerIsDefault={!selectedCustomer || Boolean(selectedCustomer.isDefault)}
+        exchangeCredit={
+          // Solo la devolución en efectivo deja un valor por descontar; a cartera ya rebajó la deuda
+          exchangeNote && exchangeNote.refundMethod === 'EFECTIVO'
+            ? { creditNoteNumber: exchangeNote.creditNoteNumber, amount: exchangeNote.total }
+            : null
+        }
         onClose={() => {
           setPaymentDialogOpen(false);
           setTimeout(() => searchInputRef.current?.focus(), 50);

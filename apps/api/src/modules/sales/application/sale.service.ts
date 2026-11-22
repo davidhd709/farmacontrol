@@ -620,25 +620,9 @@ export class SaleService {
             saleLines.push(saleLine);
           }
 
-          // 2.4. Crear Entidad Sale
-          const sale = Sale.create({
-            id: saleId,
-            invoiceNumber,
-            customerId: customerId!,
-            customerName,
-            customerDocument: customerDoc,
-            paymentMethod: payload.paymentMethod,
-            bankAccountId: payload.paymentMethod === 'TRANSFERENCIA' ? payload.bankAccountId : null,
-            lines: saleLines,
-            amountPaid: payload.paymentMethod === 'CREDITO' ? 0 : payload.amountPaid,
-            notes: payload.notes,
-            createdById: auditCtx.userId || '00000000-0000-0000-0000-000000000000',
-          });
-
-          // 2.5. Persistir Venta y Asignaciones
-          await this.saleRepository.save(sale, tx);
-
-          // 2.5.1. Cambio de producto: la venta nueva queda vinculada a la devolución
+          // 2.3.1. Cambio de producto: la nota crédito se bloquea para venderse una sola vez
+          let exchangeCreditNumber: string | null = null;
+          let exchangeCredit = 0;
           if (payload.exchangeCreditNoteId) {
             const notes = await tx.$queryRaw<
               Array<{
@@ -646,9 +630,11 @@ export class SaleService {
                 exchange_sale_id: string | null;
                 credit_note_number: string;
                 status: string;
+                refund_method: string;
+                total: Prisma.Decimal;
               }>
             >`
-              SELECT customer_id, exchange_sale_id, credit_note_number, status
+              SELECT customer_id, exchange_sale_id, credit_note_number, status, refund_method, total
               FROM credit_notes
               WHERE id = ${payload.exchangeCreditNoteId}::uuid
               FOR UPDATE
@@ -671,6 +657,38 @@ export class SaleService {
                 `La nota crédito ${notes[0].credit_note_number} ya tiene una venta de cambio.`,
               );
             }
+            exchangeCreditNumber = notes[0].credit_note_number;
+            // La devolución en efectivo registró la salida de caja que el cliente no recibe:
+            // su valor se descuenta de la venta en efectivo y el cliente paga la diferencia.
+            // A cartera o por transferencia no hay efectivo que descontar.
+            if (notes[0].refund_method === 'EFECTIVO' && payload.paymentMethod === 'EFECTIVO') {
+              // La entidad lo convierte a centavos, como el resto de montos de la venta
+              exchangeCredit = Number(new Prisma.Decimal(notes[0].total).toFixed(2));
+            }
+          }
+
+          // 2.4. Crear Entidad Sale
+          const sale = Sale.create({
+            id: saleId,
+            invoiceNumber,
+            customerId: customerId!,
+            customerName,
+            customerDocument: customerDoc,
+            paymentMethod: payload.paymentMethod,
+            bankAccountId: payload.paymentMethod === 'TRANSFERENCIA' ? payload.bankAccountId : null,
+            lines: saleLines,
+            amountPaid: payload.paymentMethod === 'CREDITO' ? 0 : payload.amountPaid,
+            exchangeCredit,
+            exchangeCreditNoteNumber: exchangeCreditNumber,
+            notes: payload.notes,
+            createdById: auditCtx.userId || '00000000-0000-0000-0000-000000000000',
+          });
+
+          // 2.5. Persistir Venta y Asignaciones
+          await this.saleRepository.save(sale, tx);
+
+          // 2.5.1. Cambio de producto: la venta nueva queda vinculada a la devolución
+          if (payload.exchangeCreditNoteId) {
             await tx.creditNote.update({
               where: { id: payload.exchangeCreditNoteId },
               data: { exchangeSaleId: sale.id },
@@ -792,6 +810,7 @@ export class SaleService {
                 itemsCount: sale.lines.length,
                 // Cambio de producto: trazabilidad de la devolución que reemplaza
                 exchangeCreditNoteId: payload.exchangeCreditNoteId ?? null,
+                exchangeCredit: sale.exchangeCredit,
               },
               ipAddress: auditCtx.ipAddress || null,
               correlationId: auditCtx.correlationId || null,
