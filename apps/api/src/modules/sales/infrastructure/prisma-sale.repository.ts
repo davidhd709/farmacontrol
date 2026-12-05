@@ -3,7 +3,12 @@ import { Injectable, Optional } from '@nestjs/common';
 import { prisma, PrismaClient, Prisma } from '@farmacia/database';
 import { ISaleRepository } from '../domain/sale.repository';
 import { Sale, SaleLine, SaleLotAllocation } from '../domain/sale.entity';
-import { SaleQueryFilters, SalePaymentMethod, SaleStatus } from '@farmacia/contracts';
+import {
+  SaleQueryFilters,
+  SalePaymentMethod,
+  SaleReturnStatus,
+  SaleStatus,
+} from '@farmacia/contracts';
 
 const SALE_INCLUDE = {
   customer: true,
@@ -16,6 +21,16 @@ const SALE_INCLUDE = {
     },
   },
   exchangeFor: { select: { creditNoteNumber: true } },
+  creditNotes: {
+    where: { status: 'CONFIRMADA' },
+    select: {
+      id: true,
+      total: true,
+      lines: {
+        select: { quantityBaseUnits: true },
+      },
+    },
+  },
 } satisfies Prisma.SaleInclude;
 
 type SaleRecord = Prisma.SaleGetPayload<{ include: typeof SALE_INCLUDE }>;
@@ -246,6 +261,22 @@ export class PrismaSaleRepository implements ISaleRepository {
       });
     });
 
+    const soldBaseUnits = raw.lines.reduce((acc, l) => acc + l.quantityBaseUnits, 0);
+    const confirmedCreditNotes = raw.creditNotes ?? [];
+    const returnedBaseUnits = confirmedCreditNotes.reduce(
+      (acc, cn) =>
+        acc + cn.lines.reduce((lineAcc, cnLine) => lineAcc + cnLine.quantityBaseUnits, 0),
+      0,
+    );
+    const returnedTotalDecimal = confirmedCreditNotes.reduce(
+      (acc, cn) => acc.add(cn.total),
+      new Prisma.Decimal(0),
+    );
+    let returnStatus: SaleReturnStatus = 'NONE';
+    if (returnedBaseUnits > 0) {
+      returnStatus = soldBaseUnits > 0 && returnedBaseUnits >= soldBaseUnits ? 'TOTAL' : 'PARTIAL';
+    }
+
     return Sale.reconstitute({
       id: raw.id,
       invoiceNumber: raw.invoiceNumber,
@@ -264,6 +295,9 @@ export class PrismaSaleRepository implements ISaleRepository {
       changeGiven: Number(raw.changeGiven),
       exchangeCredit: Number(raw.exchangeCredit),
       exchangeCreditNoteNumber: raw.exchangeFor?.creditNoteNumber ?? null,
+      returnStatus,
+      confirmedCreditNotesCount: confirmedCreditNotes.length,
+      returnedTotal: Number(returnedTotalDecimal.toFixed(2)),
       notes: raw.notes,
       createdById: raw.createdById,
       createdByUsername: raw.createdByUser?.username,

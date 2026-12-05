@@ -1,5 +1,7 @@
 export type SaleStatus = 'COMPLETED' | 'CANCELLED';
 
+export type SaleReturnStatus = 'NONE' | 'PARTIAL' | 'TOTAL';
+
 export type SalePaymentMethod =
   'EFECTIVO' | 'TRANSFERENCIA' | 'TARJETA_DEBITO' | 'TARJETA_CREDITO' | 'CREDITO';
 
@@ -54,6 +56,12 @@ export interface SaleDto {
   exchangeCredit?: number;
   /** Nota crédito de la devolución que esta venta reemplaza */
   exchangeCreditNoteNumber?: string | null;
+  /** Estado de devoluciones vigentes (notas crédito en estado CONFIRMADA) */
+  returnStatus?: SaleReturnStatus;
+  /** Cantidad de notas crédito vigentes (CONFIRMADA) asociadas a la venta */
+  confirmedCreditNotesCount?: number;
+  /** Monto total devuelto en notas crédito vigentes (CONFIRMADA) */
+  returnedTotal?: number;
   notes?: string | null;
   createdById: string;
   createdByUsername?: string;

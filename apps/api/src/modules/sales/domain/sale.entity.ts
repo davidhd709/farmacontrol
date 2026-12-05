@@ -1,5 +1,6 @@
 import {
   SaleStatus,
+  SaleReturnStatus,
   SalePaymentMethod,
   SaleDto,
   SaleLineDto,
@@ -318,6 +319,9 @@ export interface SaleProperties {
   /** Cambio de producto: valor de la devolución en efectivo descontado de esta venta */
   exchangeCredit?: number;
   exchangeCreditNoteNumber?: string | null;
+  returnStatus?: SaleReturnStatus;
+  confirmedCreditNotesCount?: number;
+  returnedTotal?: number;
   notes?: string | null;
   createdById: string;
   createdByUsername?: string;
@@ -526,6 +530,9 @@ export class Sale {
       changeGiven: this.props.changeGiven,
       exchangeCredit: this.props.exchangeCredit ?? 0,
       exchangeCreditNoteNumber: this.props.exchangeCreditNoteNumber ?? null,
+      returnStatus: this.props.returnStatus ?? 'NONE',
+      confirmedCreditNotesCount: this.props.confirmedCreditNotesCount ?? 0,
+      returnedTotal: this.props.returnedTotal ?? 0,
       notes: this.props.notes,
       createdById: this.props.createdById,
       createdByUsername: this.props.createdByUsername,

@@ -24,7 +24,7 @@ import { fetchSales } from '../api/sales.api';
 import { CancelSaleDialog } from '../components/CancelSaleDialog';
 import { StatusChip } from '../../../components/StatusChip';
 import { formatCop } from '../../../utils/money';
-import { SALE_STATUS_LABELS, paymentMethodLabel } from '../sale-labels';
+import { SALE_RETURN_STATUS_LABELS, SALE_STATUS_LABELS, paymentMethodLabel } from '../sale-labels';
 import { SaleReceiptDialog } from '../components/SaleReceiptDialog';
 import { HomeBackButton } from '../../../components/HomeBackButton';
 import { PermissionGate } from '../../auth/components/PermissionGate';
@@ -296,10 +296,36 @@ export const SalesHistoryPage: React.FC = () => {
                     {formatCop(sale.total)}
                   </TableCell>
                   <TableCell align="center">
-                    <StatusChip
-                      label={SALE_STATUS_LABELS[sale.status].label}
-                      tone={SALE_STATUS_LABELS[sale.status].tone}
-                    />
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: 0.5,
+                      }}
+                    >
+                      <StatusChip
+                        label={SALE_STATUS_LABELS[sale.status].label}
+                        tone={SALE_STATUS_LABELS[sale.status].tone}
+                      />
+                      {sale.returnStatus && sale.returnStatus !== 'NONE' && (
+                        <Tooltip
+                          title={
+                            sale.confirmedCreditNotesCount
+                              ? `${sale.confirmedCreditNotesCount === 1 ? '1 nota crédito vigente' : `${sale.confirmedCreditNotesCount} notas crédito vigentes`}${sale.returnedTotal ? ` · Devuelto: ${formatCop(sale.returnedTotal)}` : ''}`
+                              : 'Esta venta tiene productos devueltos'
+                          }
+                        >
+                          <span>
+                            <StatusChip
+                              label={SALE_RETURN_STATUS_LABELS[sale.returnStatus].label}
+                              tone={SALE_RETURN_STATUS_LABELS[sale.returnStatus].tone}
+                              data-testid={`sale-return-badge-${sale.id}`}
+                            />
+                          </span>
+                        </Tooltip>
+                      )}
+                    </Box>
                   </TableCell>
                   <TableCell align="center">
                     <Typography variant="body2">{sale.createdByUsername || 'Sistema'}</Typography>

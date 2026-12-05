@@ -125,6 +125,172 @@ describe('Credit and Debit Notes & Third-Party Reports Integration (PostgreSQL)'
   }
 
   describe('RF-033: Notas Crédito (Devoluciones en Ventas a Clientes)', () => {
+    it('expone returnStatus (NONE, PARTIAL, TOTAL y vuelta a NONE al anular) en GET /api/v1/sales', async () => {
+      await setupStandardPucAndMappings();
+      const location = await prisma.location.findFirstOrThrow();
+
+      const customer = await prisma.customer.create({
+        data: {
+          documentType: 'CC',
+          documentNumber: '1098765499',
+          name: 'Cliente Historial Devoluciones',
+        },
+      });
+
+      const category = await prisma.category.create({
+        data: { name: 'Medicamentos Historial' },
+      });
+
+      const product = await prisma.product.create({
+        data: {
+          inventoryControlMode: 'LOT_EXPIRY',
+          code: 'PROD-HIST-DEV',
+          name: 'Loratadina 10mg',
+          basePrice: 10000,
+          baseCost: 5000,
+          categoryId: category.id,
+        },
+      });
+
+      const lot = await prisma.inventoryLot.create({
+        data: {
+          controlMode: 'LOT_EXPIRY',
+          productId: product.id,
+          locationId: location.id,
+          lotNumber: 'LOT-HIST-01',
+          expirationDate: new Date('2028-12-31'),
+          currentQuantity: 8,
+          isActive: true,
+        },
+      });
+
+      const sale = await prisma.sale.create({
+        data: {
+          invoiceNumber: 'FAC-HIST-001',
+          customerId: customer.id,
+          status: 'COMPLETED',
+          subtotal: 20000,
+          taxTotal: 3800,
+          discountTotal: 0,
+          total: 23800,
+          paymentMethod: 'EFECTIVO',
+          createdById: adminUserId,
+        },
+      });
+
+      const saleLine = await prisma.saleLine.create({
+        data: {
+          saleId: sale.id,
+          productId: product.id,
+          quantityCommercial: 2,
+          quantityBaseUnits: 2,
+          unitPrice: 10000,
+          subtotal: 20000,
+          taxRate: 19,
+          taxAmount: 3800,
+          total: 23800,
+          presentationFactorHistorical: 1,
+        },
+      });
+
+      await prisma.saleLotAllocation.create({
+        data: {
+          saleId: sale.id,
+          saleLineId: saleLine.id,
+          lotId: lot.id,
+          quantityBaseUnits: 2,
+        },
+      });
+
+      await prisma.cashMovement.create({
+        data: {
+          movementType: 'INGRESO_MANUAL',
+          amount: new Prisma.Decimal(100000),
+          paymentMethod: 'EFECTIVO',
+          reason: 'Saldo inicial caja',
+          balanceAfter: new Prisma.Decimal(100000),
+          createdByUserId: adminUserId,
+        },
+      });
+
+      // 1. Sin devoluciones -> NONE
+      const resNone = await request(app.getHttpServer())
+        .get('/api/v1/sales?invoiceNumber=FAC-HIST-001')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(resNone.body.items[0]).toMatchObject({
+        id: sale.id,
+        returnStatus: 'NONE',
+        confirmedCreditNotesCount: 0,
+        returnedTotal: 0,
+      });
+
+      // 2. Devolución parcial (1 de 2 unidades) -> PARTIAL
+      const nc1 = await creditNotesService.createCreditNote(
+        sale.id,
+        {
+          saleId: sale.id,
+          reason: 'Devolución parcial de prueba',
+          restock: true,
+          refundMethod: 'EFECTIVO',
+          items: [{ saleLineId: saleLine.id, quantityCommercial: 1 }],
+        },
+        adminUserId,
+        randomUUID(),
+      );
+
+      const resPartial = await request(app.getHttpServer())
+        .get('/api/v1/sales?invoiceNumber=FAC-HIST-001')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(resPartial.body.items[0]).toMatchObject({
+        id: sale.id,
+        returnStatus: 'PARTIAL',
+        confirmedCreditNotesCount: 1,
+        returnedTotal: 11900,
+      });
+
+      // 3. Devolución de la unidad restante (2 de 2 unidades) -> TOTAL
+      const nc2 = await creditNotesService.createCreditNote(
+        sale.id,
+        {
+          saleId: sale.id,
+          reason: 'Devolución restante de prueba',
+          restock: true,
+          refundMethod: 'EFECTIVO',
+          items: [{ saleLineId: saleLine.id, quantityCommercial: 1 }],
+        },
+        adminUserId,
+        randomUUID(),
+      );
+
+      const resTotal = await request(app.getHttpServer())
+        .get('/api/v1/sales?invoiceNumber=FAC-HIST-001')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(resTotal.body.items[0]).toMatchObject({
+        id: sale.id,
+        returnStatus: 'TOTAL',
+        confirmedCreditNotesCount: 2,
+        returnedTotal: 23800,
+      });
+
+      // 4. Al anular ambas notas crédito -> vuelve a NONE
+      await creditNotesService.cancelCreditNote(nc1.id, 'Anulación NC 1', adminUserId);
+      await creditNotesService.cancelCreditNote(nc2.id, 'Anulación NC 2', adminUserId);
+
+      const resAfterCancel = await request(app.getHttpServer())
+        .get('/api/v1/sales?invoiceNumber=FAC-HIST-001')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(resAfterCancel.body.items[0]).toMatchObject({
+        id: sale.id,
+        returnStatus: 'NONE',
+        confirmedCreditNotesCount: 0,
+        returnedTotal: 0,
+      });
+    });
+
     it('crea nota crédito con reintegro a inventario (restock), egreso de caja y asiento contable balanceado', async () => {
       await setupStandardPucAndMappings();
       const location = await prisma.location.findFirstOrThrow();

@@ -133,6 +133,57 @@ describe('SalesHistoryPage (Frontend Historial y Anulación UX-04 / UX-05)', () 
     expect(screen.getByText('Juan Pérez')).toBeInTheDocument();
     expect(screen.getByText('Completada')).toBeInTheDocument();
     expect(screen.getByText('Anulada')).toBeInTheDocument();
+    expect(screen.queryByTestId('sale-return-badge-sale-001')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sale-return-badge-sale-002')).not.toBeInTheDocument();
+  });
+
+  it('muestra etiquetas visuales de devolución parcial y total en el historial de ventas', async () => {
+    vi.spyOn(salesApi, 'fetchSales').mockResolvedValueOnce({
+      items: [
+        {
+          ...mockSalesList[0],
+          id: 'sale-partial',
+          invoiceNumber: 'FAC-000101',
+          returnStatus: 'PARTIAL',
+          confirmedCreditNotesCount: 1,
+          returnedTotal: 2000,
+        },
+        {
+          ...mockSalesList[0],
+          id: 'sale-total',
+          invoiceNumber: 'FAC-000102',
+          returnStatus: 'TOTAL',
+          confirmedCreditNotesCount: 1,
+          returnedTotal: 5000,
+        },
+        {
+          ...mockSalesList[0],
+          id: 'sale-none',
+          invoiceNumber: 'FAC-000103',
+          returnStatus: 'NONE',
+          confirmedCreditNotesCount: 0,
+          returnedTotal: 0,
+        },
+      ],
+      total: 3,
+      page: 1,
+      pageSize: 100,
+      totalPages: 1,
+    });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByText('FAC-000101')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('sale-return-badge-sale-partial')).toHaveTextContent(
+      'Devolución parcial',
+    );
+    expect(screen.getByTestId('sale-return-badge-sale-total')).toHaveTextContent(
+      'Devolución total',
+    );
+    expect(screen.queryByTestId('sale-return-badge-sale-none')).not.toBeInTheDocument();
   });
 
   it('debe abrir el diálogo de comprobante al presionar "Comprobante"', async () => {
