@@ -465,4 +465,106 @@ describe('Pantalla de Catálogo de Productos (UX-06 y UX-07)', () => {
       screen.queryByRole('button', { name: 'Inactivar producto Acetaminofén 500mg' }),
     ).not.toBeInTheDocument();
   });
+
+  it('no envía el formulario al escanear un código de barras con Enter al crear un producto', async () => {
+    vi.spyOn(productsApi, 'fetchProducts').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      totalPages: 0,
+    });
+
+    const createSpy = vi.spyOn(productsApi, 'createProduct').mockResolvedValue({
+      ...mockProducts[0],
+      id: 'prod-scanned',
+      code: 'SCAN-001',
+      barcode: '7701112223334',
+      name: 'Loratadina 10mg',
+      basePrice: '4500.00',
+    });
+
+    renderProductsPage();
+
+    const newBtn = await screen.findByTestId('create-product-btn');
+    fireEvent.click(newBtn);
+
+    const dialog = await screen.findByRole('dialog');
+    const barcodeInput = within(dialog).getByLabelText(/Código de barras/);
+
+    // Simula pistola lectora: dígitos seguidos de Enter
+    await userEvent.type(barcodeInput, '7701112223334{Enter}');
+
+    expect(barcodeInput).toHaveValue('7701112223334');
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(
+      within(dialog).getByRole('heading', { name: 'Registrar Nuevo Producto' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/El nombre es obligatorio/i)).not.toBeInTheDocument();
+
+    // Completa el resto de campos manualmente y guarda explícitamente
+    await userEvent.type(within(dialog).getByLabelText(/Nombre comercial/), 'Loratadina 10mg');
+    fireEvent.mouseDown(within(dialog).getByLabelText(/Categoría/));
+    fireEvent.click(await screen.findByRole('option', { name: 'Analgésicos' }));
+    await userEvent.type(within(dialog).getByLabelText(/Código interno \(SKU\)/), 'SCAN-001');
+    const priceInput = within(dialog).getByLabelText(/Precio base \(\$\)/);
+    await userEvent.clear(priceInput);
+    await userEvent.type(priceInput, '4500');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar producto' }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Loratadina 10mg',
+          code: 'SCAN-001',
+          barcode: '7701112223334',
+          basePrice: 4500,
+        }),
+      );
+    });
+  });
+
+  it('no envía el formulario al escanear un código de barras con Enter al editar un producto', async () => {
+    vi.spyOn(productsApi, 'fetchProducts').mockResolvedValue({
+      items: [mockProducts[0]],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      totalPages: 1,
+    });
+
+    const updateSpy = vi.spyOn(productsApi, 'updateProduct').mockResolvedValue({
+      ...mockProducts[0],
+      barcode: '7705556667778',
+    });
+
+    renderProductsPage();
+
+    const editBtn = await screen.findByRole('button', {
+      name: 'Editar producto Acetaminofén 500mg',
+    });
+    fireEvent.click(editBtn);
+
+    const dialog = await screen.findByRole('dialog');
+    const barcodeInput = within(dialog).getByLabelText(/Código de barras/);
+
+    await userEvent.clear(barcodeInput);
+    await userEvent.type(barcodeInput, '7705556667778{Enter}');
+
+    expect(barcodeInput).toHaveValue('7705556667778');
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('heading', { name: /Editar Producto:/ })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        'prod-1',
+        expect.objectContaining({
+          barcode: '7705556667778',
+        }),
+      );
+    });
+  });
 });

@@ -358,6 +358,11 @@ export function ProductFormDialog({
                       disabled={isSubmitting}
                       error={Boolean(errors.barcode)}
                       helperText={errors.barcode?.message}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                        }
+                      }}
                       slotProps={{ htmlInput: { maxLength: 50 } }}
                     />
                   )}
